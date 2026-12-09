@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.bad">
+    <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="34" />
+    <permission android:name="com.example.bad.permission.NORMAL" android:protectionLevel="normal" />
+    <application
+        android:debuggable="true"
+        android:usesCleartextTraffic="true">
+        <activity android:name=".Main" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".Link">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="bad.example.com" />
+            </intent-filter>
+        </activity>
+        <service android:name=".Worker" android:exported="true" />
+        <receiver android:name=".Rx" android:exported="true"
+            android:permission="com.example.bad.permission.NORMAL" />
+        <provider android:name=".Data" android:authorities="com.example.bad.data"
+            android:exported="true" android:grantUriPermissions="true" />
+    </application>
+</manifest>

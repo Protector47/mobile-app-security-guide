@@ -1,0 +1,4 @@
+sdk,version,platform,owner,purpose,data_collected,permissions_added,own_network_stack,loads_remote_code,privacy_label_updated,last_review
+com.google.firebase:firebase-crashlytics,19.2.1,android,mobile-platform-team,crash reporting,"device model, OS version, stack traces",none,yes,no,yes,2026-12-01
+FirebaseCrashlytics,11.5.0,ios,mobile-platform-team,crash reporting,"device model, OS version, stack traces",none,yes,no,yes,2026-12-01
+example-analytics-sdk,0.0.0,both,REPLACE,REPLACE,REPLACE,REPLACE,REPLACE,REPLACE,REPLACE,REPLACE

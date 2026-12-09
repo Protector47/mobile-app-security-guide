@@ -1,0 +1,418 @@
+# Mobile app security controls for Android and iOS apps you build and run.
+# Fields: id, title, severity (critical|high|medium|low), scope (android|ios|any),
+# rationale, implement, verify, refs (optional, OWASP MASVS v2 IDs).
+# Rule IDs in "check" are mobsec checker rules that cover part of the control.
+version: 1
+controls:
+  # Architecture and trust boundaries
+  - id: ARC-01
+    title: 'Treat the app as an untrusted client'
+    severity: critical
+    scope: any
+    rationale: 'Anyone can unpack the binary, patch it, run it on a rooted device and replay its API calls with a proxy. Any rule enforced only in the app is a suggestion.'
+    implement: 'Enforce authorization, limits, pricing, eligibility and state transitions on the server. The app only renders and collects input.'
+    verify: 'Pick five business rules shown in the app (transfer limit, coupon eligibility, feature flags). Send the API call directly with the rule violated. The server must reject each one.'
+    refs: ['MASVS-PLATFORM', 'MASVS-RESILIENCE']
+  - id: ARC-02
+    title: 'Keep secrets that grant server side power out of the binary'
+    severity: critical
+    scope: any
+    rationale: 'Strings, resources and native libraries are readable in minutes. Obfuscation slows this down, it does not prevent it.'
+    implement: 'No cloud keys, admin tokens, signing secrets or third party API secrets in the app. Proxy those calls through your backend. Client IDs that are public by design are fine.'
+    verify: 'Run a secret scanner (gitleaks, trufflehog) on the repo and on the unpacked release APK/IPA (strings, res, assets, Info.plist, .so files). No live secrets. Rotate anything found.'
+    refs: ['MASVS-STORAGE-1', 'MASVS-CRYPTO-2']
+  - id: ARC-03
+    title: 'Threat model new features that move money, data or identity'
+    severity: high
+    scope: any
+    rationale: 'Mobile specific threats (lost device, malicious app on the same device, deep link hijack, screen capture) are missed when the review only looks at the API.'
+    implement: 'Run a short threat model per feature using guides/01-threat-model.md. Record decisions in templates/mobile-feature-review.md.'
+    verify: 'For the last three high risk features, a completed review exists, dated before release, with owners for every open risk.'
+  - id: ARC-04
+    title: 'Version and sunset old app builds'
+    severity: medium
+    scope: any
+    rationale: 'Users do not update. A fixed vulnerability stays exploitable as long as the backend still serves the vulnerable build.'
+    implement: 'Send app version and build number on every API call. Keep a minimum supported version on the server and a forced update screen for builds below it.'
+    verify: 'Call the API with a build number below the minimum. The server returns the upgrade required response and the app shows the update screen.'
+    refs: ['MASVS-CODE-2']
+
+  # Data storage
+  - id: STOR-01
+    title: 'Store tokens and keys only in Keystore or Keychain backed storage'
+    severity: critical
+    scope: any
+    rationale: 'SharedPreferences, NSUserDefaults, plist files and SQLite are plain files. They are copied by backups, readable on rooted devices and exposed by file provider bugs.'
+    implement: 'Android: keep refresh tokens encrypted with a non exportable Android Keystore key (examples/android/TokenStore.kt). iOS: use Keychain with kSecAttrAccessibleWhenUnlockedThisDeviceOnly or AfterFirstUnlockThisDeviceOnly (examples/ios/TokenStore.swift).'
+    verify: 'On a debug build of a test device, dump the app sandbox (adb run-as or Xcode container download). grep for the refresh token and session cookie values. Zero plaintext hits.'
+    refs: ['MASVS-STORAGE-1']
+  - id: STOR-02
+    title: 'Use ThisDeviceOnly Keychain classes for credentials'
+    severity: high
+    scope: ios
+    rationale: 'Items without ThisDeviceOnly migrate through encrypted backups and iCloud Keychain to other devices.'
+    implement: 'Set kSecAttrAccessible to a ThisDeviceOnly class for tokens and keys. Never use kSecAttrAccessibleAlways (deprecated).'
+    verify: 'Search the code for kSecAttrAccessible. Every credential item uses a ThisDeviceOnly value. Restore a backup to a second device and confirm the user must sign in again.'
+    refs: ['MASVS-STORAGE-1']
+  - id: STOR-03
+    title: 'Keep sensitive data out of logs'
+    severity: high
+    scope: any
+    rationale: 'Logcat and the unified log are readable by developers, crash tools and in some cases other processes. Debug logging often ships in release.'
+    implement: 'Strip verbose and debug logging from release builds (R8 assumenosideeffects rules, os_log privacy redaction). Never log tokens, OTPs, account numbers or full request bodies.'
+    verify: 'Run the release build through sign in and a transaction with adb logcat or Console.app capturing. Search the capture for the test token, OTP and account number. Zero hits.'
+    refs: ['MASVS-STORAGE-2']
+  - id: STOR-04
+    title: 'Exclude sensitive files from backup and device transfer'
+    severity: medium
+    scope: android
+    rationale: 'Default Android backup copies app private files, databases and shared preferences to the cloud and to new devices.'
+    implement: 'Set android:allowBackup="false" or define dataExtractionRules (Android 12+) and fullBackupContent (older) that exclude token, database and cache paths. See examples/android/data_extraction_rules.xml.'
+    verify: 'Run mobsec on the merged manifest (rule AND-BACKUP). Then run adb shell bmgr backupnow for the package and inspect the backup for excluded paths.'
+    check: ['AND-BACKUP']
+    refs: ['MASVS-STORAGE-2']
+  - id: STOR-05
+    title: 'Keep sensitive files out of user visible folders'
+    severity: medium
+    scope: any
+    rationale: 'External storage on Android and the Documents folder on iOS with file sharing on are readable by the user, by Finder and in some setups by other apps.'
+    implement: 'Write statements and exports to app private storage. Share them through a FileProvider or UIActivityViewController on demand. Leave UIFileSharingEnabled off unless the feature needs it.'
+    verify: 'Generate a statement or export. Check external storage and the Files app. The file is absent until the user explicitly shares it. mobsec rule IOS-FILE-SHARING is clean.'
+    check: ['IOS-FILE-SHARING']
+    refs: ['MASVS-STORAGE-2']
+  - id: STOR-06
+    title: 'Hide sensitive screens from snapshots and screen capture'
+    severity: medium
+    scope: any
+    rationale: 'The app switcher snapshot and screen recording can capture balances, OTPs and card details.'
+    implement: 'Android: set FLAG_SECURE on screens that show OTPs, card data or full account numbers. iOS: show a privacy overlay in sceneWillResignActive and react to UIScreen.capturedDidChangeNotification.'
+    verify: 'Open the OTP or card screen, open the app switcher. The snapshot is blank or covered. Start a screen recording on the card screen. Content is hidden.'
+    refs: ['MASVS-PLATFORM-3']
+  - id: STOR-07
+    title: 'Disable keyboard learning and clipboard leaks on secret fields'
+    severity: low
+    scope: any
+    rationale: 'Third party keyboards and keyboard caches can learn what users type. The clipboard is readable by other apps on older OS versions.'
+    implement: 'Mark password, OTP and card fields as secure text entry or textPassword / textNoSuggestions. Do not offer copy on OTP or full PAN. Clear clipboard content you set after a short timeout.'
+    verify: 'Type a test value into each secret field, then type its first letters in another app. No suggestion appears. Long press the OTP field and confirm copy is not offered.'
+    refs: ['MASVS-STORAGE-2']
+  - id: STOR-08
+    title: 'Clear local data on sign out'
+    severity: medium
+    scope: any
+    rationale: 'Shared devices and resold phones keep cached account data if sign out only drops the in memory session.'
+    implement: 'On sign out, revoke the refresh token server side, delete Keychain or Keystore items, clear databases, WebView cookies and cache, and image caches holding account data.'
+    verify: 'Sign in, browse statements, sign out. Dump the sandbox. No account data, tokens or cookies remain. Replay the old refresh token against the API. It is rejected.'
+    refs: ['MASVS-STORAGE-1', 'MASVS-AUTH-1']
+
+  # Cryptography
+  - id: CRYP-01
+    title: 'Use platform crypto APIs with modern defaults'
+    severity: high
+    scope: any
+    rationale: 'Home grown crypto, ECB mode, static IVs and MD5 or SHA1 for integrity still show up in mobile code reviews.'
+    implement: 'Use AES-GCM through Android Keystore / Tink or CryptoKit. Generate a fresh nonce per message. Use HKDF or the platform KDF for derived keys.'
+    verify: 'grep for Cipher.getInstance("AES") without a mode, "ECB", "MD5", "SHA1", hardcoded IV arrays and "DES". Each hit is either removed or documented as non security use.'
+    refs: ['MASVS-CRYPTO-1']
+  - id: CRYP-02
+    title: 'Generate keys on device in hardware backed storage'
+    severity: high
+    scope: any
+    rationale: 'A key generated in app memory and saved to a file can be copied off the device. Hardware backed keys cannot be exported.'
+    implement: 'Android: KeyGenParameterSpec with setIsStrongBoxBacked where available, setUserAuthenticationRequired for keys that approve actions. iOS: Secure Enclave keys with SecAccessControl.'
+    verify: 'Android: read KeyInfo.getSecurityLevel for the key on a test device and confirm TRUSTED_ENVIRONMENT or STRONGBOX. iOS: confirm kSecAttrTokenIDSecureEnclave on signing keys.'
+    refs: ['MASVS-CRYPTO-2']
+  - id: CRYP-03
+    title: 'Use a CSPRNG for every security value'
+    severity: medium
+    scope: any
+    rationale: 'java.util.Random, arc4random_uniform misuse and time seeded generators produce guessable nonces and IDs.'
+    implement: 'Use SecureRandom on Android and SecRandomCopyBytes or CryptoKit on iOS for nonces, PKCE verifiers and local IDs that matter.'
+    verify: 'grep for java.util.Random, Math.random, kotlin.random.Random and rand() in security code paths. None used for tokens, nonces or verifiers.'
+    refs: ['MASVS-CRYPTO-1']
+
+  # Authentication and sessions
+  - id: AUTH-01
+    title: 'Use OAuth 2.0 with PKCE in the system browser'
+    severity: high
+    scope: any
+    rationale: 'Embedded WebView logins let the app read the password and train users to type credentials into any screen that looks like a login page.'
+    implement: 'Use AppAuth or ASWebAuthenticationSession / Custom Tabs with PKCE (S256). Redirect through a verified App Link or Universal Link, not a custom scheme.'
+    verify: 'Trace the login flow. It opens the system browser or ASWebAuthenticationSession. The authorize request carries code_challenge_method=S256. A token request without the verifier fails.'
+    refs: ['MASVS-AUTH-1', 'MASVS-PLATFORM-1']
+  - id: AUTH-02
+    title: 'Short lived access tokens, rotating refresh tokens'
+    severity: high
+    scope: any
+    rationale: 'A stolen long lived token gives the attacker weeks of access with no way to notice.'
+    implement: 'Access tokens live minutes. Refresh tokens rotate on use, and reuse of an old refresh token revokes the whole family. Bind tokens to a device key (DPoP or app attestation) for high risk apps.'
+    verify: 'Use a refresh token, then reuse the old one. The second call fails and the new token is revoked too. Check access token exp is within the documented lifetime.'
+    refs: ['MASVS-AUTH-1']
+  - id: AUTH-03
+    title: 'Back biometric unlock with a crypto key, not a boolean'
+    severity: high
+    scope: any
+    rationale: 'If biometric success only flips a flag in the app, hooking the callback bypasses it. Frida scripts for this are public.'
+    implement: 'Android: BiometricPrompt with a CryptoObject wrapping a Keystore key that has setUserAuthenticationRequired(true). iOS: Keychain item or Secure Enclave key with SecAccessControl .biometryCurrentSet. Use the key result to unlock the token.'
+    verify: 'Review the code: the token decrypt or signature happens inside the biometric success path using the auth bound key. Enroll a new fingerprint or face and confirm the key is invalidated.'
+    refs: ['MASVS-AUTH-2']
+  - id: AUTH-04
+    title: 'Step up for sensitive actions on the server'
+    severity: high
+    scope: any
+    rationale: 'A session token alone should not be enough to add a payee, change the phone number or raise a limit.'
+    implement: 'The server demands fresh authentication (biometric signed challenge, OTP or passkey) for listed sensitive actions, and checks the step up result itself.'
+    verify: 'Call the add payee API with only a valid session token. It returns step up required. Complete step up and replay the step up proof on a second action. It is rejected.'
+    refs: ['MASVS-AUTH-3']
+  - id: AUTH-05
+    title: 'Session timeout and server side revocation'
+    severity: medium
+    scope: any
+    rationale: 'Phones get lost unlocked. Users expect a remote sign out to work.'
+    implement: 'Idle timeout on the server for high risk apps, re-lock in the app after background time, and a device list where the user can revoke sessions.'
+    verify: 'Revoke a device from the device list. Within one access token lifetime the revoked app gets 401 and returns to the login screen.'
+    refs: ['MASVS-AUTH-1']
+  - id: AUTH-06
+    title: 'Offer passkeys for sign in'
+    severity: low
+    scope: any
+    rationale: 'Passkeys remove phishable passwords and SMS OTP from the main login path.'
+    implement: 'Use Credential Manager on Android and ASAuthorizationPlatformPublicKeyCredentialProvider on iOS, with the webcredentials association for your domain.'
+    verify: 'Register a passkey on a test device and sign in with it. The server verifies origin and RP ID. Signing in with a passkey for a different RP fails.'
+    refs: ['MASVS-AUTH-1']
+
+  # Network
+  - id: NET-01
+    title: 'No cleartext traffic'
+    severity: high
+    scope: any
+    rationale: 'Plain HTTP on a coffee shop network gives anyone on the path read and write access to the traffic.'
+    implement: 'Android: usesCleartextTraffic false and cleartextTrafficPermitted false in network_security_config. iOS: leave ATS on with no NSAllowsArbitraryLoads and no insecure HTTP exceptions.'
+    verify: 'Run mobsec on the manifest, network security config and Info.plist (rules AND-CLEARTEXT, NSC-CLEARTEXT, IOS-ATS-ARBITRARY, IOS-ATS-HTTP). Then capture traffic during a full session and confirm no port 80 requests.'
+    check: ['AND-CLEARTEXT', 'AND-NO-NSC', 'NSC-CLEARTEXT', 'IOS-ATS-ARBITRARY', 'IOS-ATS-SCOPED', 'IOS-ATS-HTTP', 'IOS-ATS-LOCAL']
+    refs: ['MASVS-NETWORK-1']
+  - id: NET-02
+    title: 'TLS 1.2 or later with forward secrecy'
+    severity: high
+    scope: any
+    rationale: 'ATS exceptions that lower the TLS version usually outlive the legacy server they were added for.'
+    implement: 'Serve APIs with TLS 1.2+ and ECDHE suites. Remove NSExceptionMinimumTLSVersion and NSExceptionRequiresForwardSecrecy exceptions.'
+    verify: 'Run testssl.sh or sslyze against each API host the app calls. No TLS 1.0/1.1, no non forward secret suites. mobsec rules IOS-ATS-TLS and IOS-ATS-PFS are clean.'
+    check: ['IOS-ATS-TLS', 'IOS-ATS-PFS']
+    refs: ['MASVS-NETWORK-1']
+  - id: NET-03
+    title: 'Do not trust user installed CAs in release builds'
+    severity: high
+    scope: android
+    rationale: 'A user CA trusted by the release build lets any profile installed by malware or an employer MDM read the app traffic.'
+    implement: 'Keep <certificates src="user"/> only inside <debug-overrides>. Never add it to base-config or domain-config.'
+    verify: 'Run mobsec on res/xml (rule NSC-USER-CA). Install a test CA as a user CA on a device, run the release build through a proxy. Connections fail.'
+    check: ['NSC-USER-CA']
+    refs: ['MASVS-NETWORK-1']
+  - id: NET-04
+    title: 'If you pin, pin keys with a backup and an expiry'
+    severity: medium
+    scope: any
+    rationale: 'Pinning without a backup pin turns a routine certificate change into an outage for every installed build. Pinning without an expiry bricks old builds forever.'
+    implement: 'Pin SPKI hashes of your CA or intermediate key plus a backup from a second CA. Set an expiration on Android pin-set. On iOS use NSPinnedDomains or TrustKit with the same rules. Track pin rotation in the release calendar.'
+    verify: 'mobsec rules NSC-PIN-BACKUP, NSC-PIN-EXPIRED and NSC-PIN-NOEXP are clean. Point a test build at a host with a valid public cert not matching the pins. Connection fails.'
+    check: ['NSC-PIN-BACKUP', 'NSC-PIN-EXPIRED', 'NSC-PIN-NOEXP', 'NSC-PIN-BADDATE']
+    refs: ['MASVS-NETWORK-2']
+  - id: NET-05
+    title: 'Never disable certificate validation in code'
+    severity: critical
+    scope: any
+    rationale: 'Trust all TrustManagers, permissive HostnameVerifiers and URLSession delegates that call completionHandler(.useCredential) for any challenge are copied from Stack Overflow and shipped.'
+    implement: 'Use the default trust evaluation. If custom evaluation is needed, call the platform evaluation first and add checks on top.'
+    verify: 'grep for X509TrustManager, checkServerTrusted with an empty body, ALLOW_ALL_HOSTNAME_VERIFIER, onReceivedSslError calling proceed(), and didReceive challenge handlers. Each must keep default validation.'
+    refs: ['MASVS-NETWORK-1']
+
+  # Platform interaction
+  - id: PLAT-01
+    title: 'Export only the components that must be exported'
+    severity: high
+    scope: android
+    rationale: 'An exported activity, service or receiver is an API that every app on the device can call with any extras.'
+    implement: 'Set android:exported="false" by default. For components shared with your own apps, require a permission with protectionLevel signature.'
+    verify: 'Run mobsec on the merged release manifest (build/intermediates/merged_manifests). Rules AND-EXPORTED and AND-WEAK-PERM are clean or each finding has a written reason.'
+    check: ['AND-EXPORTED', 'AND-WEAK-PERM']
+    refs: ['MASVS-PLATFORM-1']
+  - id: PLAT-02
+    title: 'Keep content providers private and scoped'
+    severity: high
+    scope: android
+    rationale: 'Exported providers have leaked databases and arbitrary files through path traversal in openFile.'
+    implement: 'Use androidx FileProvider with exported false and narrow file_paths. Grant per URI with FLAG_GRANT_READ_URI_PERMISSION. Canonicalize paths in any custom openFile.'
+    verify: 'mobsec rules AND-EXPORTED (provider) and AND-PROVIDER-GRANT are clean. Run adb shell content query against each provider authority from a shell user. Access is denied.'
+    check: ['AND-EXPORTED', 'AND-PROVIDER-GRANT']
+    refs: ['MASVS-PLATFORM-1']
+  - id: PLAT-03
+    title: 'Use verified links and validate deep link input'
+    severity: high
+    scope: any
+    rationale: 'Custom schemes can be registered by any app. Deep link handlers that trust their parameters have led to account takeover through token theft and open redirects into WebViews.'
+    implement: 'Use Android App Links with autoVerify and iOS Universal Links for auth callbacks and actions. Parse parameters against an allow list. Never load an arbitrary URL from a deep link into a WebView. Require user confirmation before any state change.'
+    verify: 'mobsec rules AND-APPLINK and IOS-URL-SCHEME reviewed. Check assetlinks.json and apple-app-site-association are served over HTTPS. Fire each deep link with unexpected hosts, paths and parameters (adb shell am start, xcrun simctl openurl). No navigation outside the allow list and no action without confirmation.'
+    check: ['AND-APPLINK', 'AND-DEEPLINK-ENTRY', 'IOS-URL-SCHEME']
+    refs: ['MASVS-PLATFORM-1']
+  - id: PLAT-04
+    title: 'Lock down WebViews'
+    severity: high
+    scope: any
+    rationale: 'A WebView with JavaScript bridges and file access that loads attacker influenced URLs is a remote code path into the app.'
+    implement: 'Load only your own HTTPS origins. Disable file and content access (setAllowFileAccess false, setAllowContentAccess false). Expose JavaScript interfaces only to pages from your origin and keep them minimal. Use WKWebView, never UIWebView.'
+    verify: 'grep for addJavascriptInterface, setAllowFileAccess, setAllowUniversalAccessFromFileURLs, WKScriptMessageHandler. For each WebView, document allowed origins and test loading a foreign origin. It is blocked or opened in the browser.'
+    refs: ['MASVS-PLATFORM-2']
+  - id: PLAT-05
+    title: 'Use explicit intents and PendingIntent immutability'
+    severity: medium
+    scope: android
+    rationale: 'Implicit intents carrying data can be intercepted. Mutable PendingIntents with empty base intents let another app redirect them.'
+    implement: 'Use explicit intents for internal navigation and broadcasts. Create PendingIntents with FLAG_IMMUTABLE unless mutation is required and the base intent is explicit.'
+    verify: 'Run Android Lint (UnsafeImplicitIntentLaunch, MutableImplicitPendingIntent) in CI. Zero findings in release.'
+    refs: ['MASVS-PLATFORM-1']
+  - id: PLAT-06
+    title: 'Protect against tapjacking and overlays on sensitive screens'
+    severity: low
+    scope: android
+    rationale: 'Overlay apps can trick users into approving actions under a fake screen.'
+    implement: 'Set filterTouchesWhenObscured or setHideOverlayWindows(true) (API 31+) on approve and confirm screens.'
+    verify: 'Start an overlay test app over the approve screen. Taps are ignored while the overlay is shown.'
+    refs: ['MASVS-PLATFORM-3']
+
+  # Code quality and supply chain
+  - id: CODE-01
+    title: 'Set a recent minimum OS and target SDK'
+    severity: medium
+    scope: any
+    rationale: 'Old OS versions miss platform fixes the app relies on (scoped storage, network security config defaults, Keychain improvements).'
+    implement: 'Raise minSdk and the iOS deployment target on a schedule. Keep targetSdk at the level Google Play requires.'
+    verify: 'Read minSdk, targetSdk and IPHONEOS_DEPLOYMENT_TARGET from the build files. Compare against the policy in guides/08-build-release-supply-chain.md.'
+    refs: ['MASVS-CODE-1']
+  - id: CODE-02
+    title: 'Scan dependencies and SDKs on every build'
+    severity: high
+    scope: any
+    rationale: 'Most of the code in a mobile app is third party: analytics, ads, payments and UI libraries.'
+    implement: 'Run dependency scanning (OSV-Scanner, Dependabot, Snyk) on Gradle, CocoaPods, SPM and npm lockfiles. Block release on known critical issues in shipped code.'
+    verify: 'Open the last release pipeline run. A dependency scan ran on the release commit. No unresolved critical findings or a dated risk acceptance exists.'
+    refs: ['MASVS-CODE-3']
+  - id: CODE-03
+    title: 'Keep an inventory of third party SDKs and what data they get'
+    severity: medium
+    scope: any
+    rationale: 'SDKs collect data under your app identity and show up in store privacy labels you sign.'
+    implement: 'Maintain templates/third-party-sdk-register.csv with owner, purpose, data collected and version. Review before adding any SDK.'
+    verify: 'Compare the register to the resolved dependency list of the release build. Every SDK in the build is in the register.'
+    refs: ['MASVS-CODE-3', 'MASVS-PRIVACY-1']
+  - id: CODE-04
+    title: 'Validate all input from IPC, files and the network'
+    severity: high
+    scope: any
+    rationale: 'Deep links, intent extras, push payloads, QR codes and server responses are all attacker influenced.'
+    implement: 'Parse into typed models with strict schemas. Use parameterized queries for SQLite. Reject unknown fields where the impact is high. Never deserialize untrusted Java Serializable or NSCoding without NSSecureCoding.'
+    verify: 'grep for rawQuery with string concatenation, ObjectInputStream, NSKeyedUnarchiver unarchiveObject. Each is replaced or justified.'
+    refs: ['MASVS-CODE-4']
+  - id: CODE-05
+    title: 'Run SAST built for mobile in CI'
+    severity: medium
+    scope: any
+    rationale: 'Many of the controls above are greppable. Machines should do the grepping.'
+    implement: 'Run Android Lint security checks, Semgrep mobile rules or MobSF static scan, and mobsec on config files for every pull request. Upload SARIF to code scanning.'
+    verify: 'Open a recent PR. Mobile SAST and mobsec checks ran and results appear in the code scanning tab. See examples/ci/mobile-security.yml.'
+    refs: ['MASVS-CODE-4']
+
+  # Resilience
+  - id: RES-01
+    title: 'Use app attestation for high risk API calls'
+    severity: high
+    scope: any
+    rationale: 'Without attestation the server cannot tell your app from a script replaying its calls. Root detection inside the app is bypassed by the same people it targets.'
+    implement: 'Use Play Integrity API and App Attest. Bind the attestation to a server nonce and the request. Verify verdicts on the server and decide there. See guides/09-resilience-and-attestation.md.'
+    verify: 'Call the protected endpoint without an attestation token, with a replayed token and with a token for a different nonce. All three are rejected. Server logs record the verdict.'
+    refs: ['MASVS-RESILIENCE-1', 'MASVS-RESILIENCE-2']
+  - id: RES-02
+    title: 'Treat root and jailbreak signals as risk input, not a gate'
+    severity: medium
+    scope: any
+    rationale: 'Client side detection is always bypassable. Hard blocking hurts legitimate users and gives a false sense of safety.'
+    implement: 'Send device integrity signals to the server. Combine them with attestation and behaviour to raise friction (step up, lower limits) rather than trusting the client to block itself.'
+    verify: 'Run the app on a rooted or jailbroken test device. The server receives the signal and applies the documented policy. Bypassing the in app check does not bypass the server policy.'
+    refs: ['MASVS-RESILIENCE-1']
+  - id: RES-03
+    title: 'Shrink and obfuscate release builds'
+    severity: low
+    scope: any
+    rationale: 'Obfuscation raises the cost of reversing business logic and stripping protections. It is defence in depth, not a control on its own.'
+    implement: 'Enable R8 full mode with minifyEnabled and shrinkResources on Android. Strip symbols in iOS release builds and upload dSYMs only to your crash tool.'
+    verify: 'Unpack the release APK and decompile with jadx. Class names outside public APIs are obfuscated. Run nm on the iOS binary and confirm debug symbols are stripped.'
+    refs: ['MASVS-RESILIENCE-3']
+
+  # Privacy
+  - id: PRIV-01
+    title: 'Ask for the minimum permissions, at the moment of use'
+    severity: medium
+    scope: any
+    rationale: 'Every permission granted widens the blast radius of an app compromise and is a privacy question from users and regulators.'
+    implement: 'Request runtime permissions only when the feature is used. Prefer photo pickers and approximate location. Remove unused permissions that SDKs add to the merged manifest.'
+    verify: 'List permissions in the merged manifest and Info.plist usage strings. Each maps to a feature in the register. aapt dump permissions on the release APK matches the list.'
+    refs: ['MASVS-PRIVACY-1']
+  - id: PRIV-02
+    title: 'Keep store privacy labels in sync with the build'
+    severity: medium
+    scope: any
+    rationale: 'Play Data safety and App Store privacy labels are public statements. A new SDK can make them false overnight.'
+    implement: 'Update the labels from the SDK register on every release that changes SDKs or data collection. Keep the PrivacyInfo.xcprivacy manifest current for iOS.'
+    verify: 'Compare the latest SDK register entries with the published labels. Every data type collected by an SDK appears in the label.'
+    refs: ['MASVS-PRIVACY-3']
+  - id: PRIV-03
+    title: 'Do not use stable hardware identifiers for tracking'
+    severity: medium
+    scope: any
+    rationale: 'IMEI, MAC address and serial numbers cannot be reset by the user and are restricted by both platforms.'
+    implement: 'Use an app scoped random installation ID stored in Keystore or Keychain. Use advertising IDs only with consent and only where the platform allows.'
+    verify: 'grep for getDeviceId, getImei, Build.getSerial, WifiInfo.getMacAddress, identifierForVendor used as a cross app key. None present.'
+    refs: ['MASVS-PRIVACY-2']
+
+  # Build and release
+  - id: REL-01
+    title: 'Protect signing keys'
+    severity: critical
+    scope: any
+    rationale: 'Whoever has the signing key can ship an update your users will install.'
+    implement: 'Use Play App Signing and keep the upload key in a secrets manager or HSM. Restrict Apple distribution certificates to the release pipeline. Never commit keystores or p12 files.'
+    verify: 'Search the repo history for *.jks, *.keystore, *.p12, *.mobileprovision. None present. List who can access the upload key and distribution certificate. Only the release pipeline and named owners.'
+    refs: ['MASVS-CODE-2']
+  - id: REL-02
+    title: 'Release builds are not debuggable'
+    severity: critical
+    scope: any
+    rationale: 'A debuggable release lets anyone attach a debugger, read memory and run code as the app with adb run-as.'
+    implement: 'Never set android:debuggable or android:testOnly in the manifest. Let the release build type set debuggable false. iOS: release configuration without get-task-allow.'
+    verify: 'mobsec rules AND-DEBUGGABLE and AND-TESTONLY are clean. aapt dump badging on the release APK shows no application-debuggable. codesign -d --entitlements on the IPA shows get-task-allow false.'
+    check: ['AND-DEBUGGABLE', 'AND-TESTONLY']
+    refs: ['MASVS-CODE-2', 'MASVS-RESILIENCE-4']
+  - id: REL-03
+    title: 'Build releases in CI from a reviewed commit'
+    severity: high
+    scope: any
+    rationale: 'Builds from a developer laptop cannot be traced to reviewed code and pick up whatever is installed locally.'
+    implement: 'Build and sign in CI from a protected branch or tag, with pinned toolchain versions and actions pinned to SHAs. Store the build provenance with the artifact.'
+    verify: 'For the last store release, find the CI run, the commit and its approved PR. The artifact hash in the store matches the CI artifact.'
+    refs: ['MASVS-CODE-2']
+  - id: REL-04
+    title: 'Run a security test pass before each major release'
+    severity: medium
+    scope: any
+    rationale: 'Automated checks miss logic flaws in auth, deep links and payment flows.'
+    implement: 'Use templates/release-security-checklist.md for every release. Do a MASTG based test of changed high risk features before major releases, by your team or a tester you contract.'
+    verify: 'The checklist for the last release is complete and signed. High risk features changed in the last two majors have a test report with findings tracked to closure.'
+    refs: ['MASVS-CODE-1']
+  - id: REL-05
+    title: 'Monitor crashes and abuse signals in production'
+    severity: low
+    scope: any
+    rationale: 'Crash spikes after release and odd API patterns are often the first sign of tampering or a broken security control.'
+    implement: 'Alert on crash rate changes per build, attestation failure rates, refresh token reuse and step up failure spikes.'
+    verify: 'Check the alert rules exist and fired at least once in a test. Attestation failure rate is on the release dashboard.'
+    refs: ['MASVS-RESILIENCE-2']

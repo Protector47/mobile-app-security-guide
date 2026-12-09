@@ -1,0 +1,43 @@
+# Drop into .github/workflows/ of your app repo. Runs mobsec on config files
+# and uploads SARIF to code scanning. Controls: CODE-05, NET-01, PLAT-01, REL-02.
+name: mobile-security
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  mobsec:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: Protector47/mobile-app-security-guide
+          path: .mobsec
+          persist-credentials: false
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: "3.12"
+      # Source manifests miss what libraries merge in. If you build in this job,
+      # point mobsec at app/build/intermediates/merged_manifests as well.
+      - name: Run mobsec
+        run: |
+          PYTHONPATH=.mobsec python -m mobsec --format sarif --fail-on critical . > mobsec.sarif || echo "mobsec_failed=1" >> "$GITHUB_ENV"
+          PYTHONPATH=.mobsec python -m mobsec --fail-on high . || true
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: mobsec.sarif
+          category: mobsec
+      - name: Fail on critical
+        if: env.mobsec_failed == '1'
+        run: exit 1

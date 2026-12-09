@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>com.example.bank</string>
+    <!-- ATS on with no exceptions. Universal Links are configured through
+         associated domains in the entitlements file, not here. -->
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsArbitraryLoads</key>
+        <false/>
+    </dict>
+    <key>UIFileSharingEnabled</key>
+    <false/>
+    <key>NSFaceIDUsageDescription</key>
+    <string>Use Face ID to approve transfers.</string>
+</dict>
+</plist>

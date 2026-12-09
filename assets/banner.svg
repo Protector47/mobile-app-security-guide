@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1220"/>
+      <stop offset="1" stop-color="#14283a"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="300" fill="url(#bg)"/>
+  <g stroke="#2f6fb3" stroke-width="3" fill="none">
+    <rect x="110" y="55" width="110" height="195" rx="16"/>
+    <path d="M110 80 H220 M110 222 H220"/>
+    <circle cx="165" cy="236" r="7"/>
+    <rect x="300" y="70" width="110" height="195" rx="16"/>
+    <path d="M300 95 H410 M300 237 H410"/>
+    <path d="M220 150 H300" stroke-dasharray="6 6"/>
+  </g>
+  <g font-family="Menlo, Consolas, monospace" font-size="14" fill="#9cc3ea" text-anchor="middle">
+    <text x="165" y="125">keystore</text>
+    <text x="165" y="150">ats</text>
+    <text x="165" y="175">intents</text>
+    <text x="355" y="140">attest</text>
+    <text x="355" y="165">pins</text>
+    <text x="355" y="190">step up</text>
+  </g>
+  <path d="M260 20 l26 10 v22 c0 16 -11 27 -26 33 c-15 -6 -26 -17 -26 -33 v-22 z" fill="#1f8a5b"/>
+  <path d="M249 48 l8 8 l15 -16" stroke="#ffffff" stroke-width="4" fill="none"/>
+  <text x="480" y="135" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="38" font-weight="700" fill="#ffffff">Mobile App Security Guide</text>
+  <text x="480" y="180" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="21" fill="#9cc3ea">Android and iOS controls, config checker, hardened baselines</text>
+  <text x="480" y="225" font-family="Menlo, Consolas, monospace" font-size="16" fill="#5f87b0">github.com/Protector47</text>
+</svg>

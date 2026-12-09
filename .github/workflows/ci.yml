@@ -1,0 +1,58 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install
+        run: python -m pip install -r requirements.txt
+      - name: Checker tests
+        run: python -m pytest -q
+      - name: Validate control catalog
+        run: python scripts/validate_catalog.py
+      - name: Links and referenced files
+        run: python scripts/check_links.py
+      - name: Hardened examples pass mobsec
+        run: python -m mobsec --fail-on low examples
+      - name: Bad fixtures fail mobsec
+        run: |
+          if python -m mobsec tests/fixtures/bad_manifest.xml tests/fixtures/bad_nsc.xml tests/fixtures/bad_Info.plist; then
+            echo "expected findings on bad fixtures"; exit 1
+          fi
+      - name: Parse examples
+        run: |
+          python -c "import yaml; yaml.safe_load(open('examples/ci/mobile-security.yml'))"
+          python -c "import plistlib; [plistlib.load(open(p,'rb')) for p in ('examples/ios/Info.plist','examples/ios/App.entitlements')]"
+      - name: No em or en dashes
+        run: |
+          python - <<'PY'
+          import pathlib, sys
+          exts = {".md", ".yml", ".yaml", ".py", ".xml", ".plist", ".kt", ".swift", ".csv", ".svg", ".entitlements"}
+          bad = [f"{p}:{n}" for p in pathlib.Path(".").rglob("*")
+                 if p.is_file() and (p.suffix in exts) and ".git" not in p.parts
+                 for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+                 if "\u2014" in line or "\u2013" in line]
+          print("\n".join(bad) or "no em or en dashes")
+          sys.exit(1 if bad else 0)
+          PY
